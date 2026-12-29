@@ -23,3 +23,8 @@ The APK is `app/build/outputs/apk/debug/app-debug.apk`; rename it `NalivyPodcast
 ## Roadmap
 
 - YTM podcast show/episode metadata (YTM episodes resolved by Nalivy Core `ytmusic:episode` support).
+
+## Home (v1.1.0)
+
+- Home and Library never stay empty: followed shows are listed first ("I tuoi podcast"), then the Apple Podcasts top list for your country ("Podcast popolari", 24 h cache, no account).
+- Icon: Nalivy whale mascot with headphones.

@@ -117,6 +117,62 @@ object RssFeed {
         return out.distinctBy { it.feedUrl }
     }
 
+    // ── Top charts (home feed when nothing is followed yet) ─────────────────────
+
+    private class Charts(val at: Long, val shows: List<Show>)
+    private val chartsCache = HashMap<String, Charts>()
+
+    /** Apple Podcasts top shows for a country. The chart gives ids; one lookup call adds the feeds. */
+    fun topShows(country: String, limit: Int = 20): List<Show> {
+        val key = country.lowercase(Locale.ROOT)
+        val now = System.currentTimeMillis()
+        synchronized(chartsCache) {
+            chartsCache[key]?.let { if (now - it.at < 30 * 60_000L) return it.shows.take(limit) }
+        }
+        val chartUrl = "https://rss.marketingtools.apple.com/api/v2/$key/podcasts/top/25/podcasts.json"
+        val root = json.parseToJsonElement(httpGet(chartUrl, "application/json", 12000)) as? JsonObject
+            ?: return emptyList()
+        val results = ((root["feed"] as? JsonObject)?.get("results") as? JsonArray) ?: return emptyList()
+        val order = ArrayList<String>()
+        val names = HashMap<String, String>()
+        val authors = HashMap<String, String>()
+        val arts = HashMap<String, String>()
+        for (item in results) {
+            val obj = item as? JsonObject ?: continue
+            val id = obj["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (id.isEmpty()) continue
+            order.add(id)
+            names[id] = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            authors[id] = obj["artistName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            arts[id] = obj["artworkUrl100"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (order.size >= 25) break
+        }
+        if (order.isEmpty()) return emptyList()
+        val lookupUrl = "https://itunes.apple.com/lookup?id=" + order.joinToString(",") + "&entity=podcast"
+        val lookupRoot = runCatching {
+            json.parseToJsonElement(httpGet(lookupUrl, "application/json", 12000)) as? JsonObject
+        }.getOrNull() ?: return emptyList()
+        val lookupResults = lookupRoot["results"] as? JsonArray ?: return emptyList()
+        val byId = HashMap<String, Show>()
+        for (entry in lookupResults) {
+            val obj = entry as? JsonObject ?: continue
+            val id = obj["collectionId"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val feed = obj["feedUrl"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (!feed.startsWith("http://") && !feed.startsWith("https://")) continue
+            val title = names[id]?.takeIf { it.isNotBlank() }
+                ?: obj["collectionName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (title.isEmpty()) continue
+            val author = authors[id]?.takeIf { it.isNotBlank() }
+                ?: obj["artistName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val art = arts[id]?.takeIf { it.isNotBlank() }
+                ?: obj["artworkUrl600"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            byId[id] = Show(feed, title, author.ifBlank { "Podcast" }, art, "")
+        }
+        val shows = order.mapNotNull { byId[it] }.distinctBy { it.feedUrl }
+        synchronized(chartsCache) { chartsCache[key] = Charts(now, shows) }
+        return shows.take(limit)
+    }
+
     // ── Feed download + parse (cached 2 minutes) ────────────────────────────────
 
     fun load(feedUrl: String): Pair<Show, List<Episode>> {

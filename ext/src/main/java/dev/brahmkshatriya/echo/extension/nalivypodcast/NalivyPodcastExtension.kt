@@ -172,10 +172,21 @@ class NalivyPodcastExtension : ExtensionClient, SearchFeedClient, HomeFeedClient
 
     // ── Home / Library ─────────────────────────────────────────────────────────────
 
+    private fun countryCode(): String {
+        val raw = runCatching { settings?.getString("country") }.getOrNull().orEmpty().trim().lowercase()
+        if (raw.length == 2) return raw
+        val fromLocale = java.util.Locale.getDefault().country.orEmpty().lowercase()
+        return if (fromLocale.length == 2) fromLocale else "us"
+    }
+
     override suspend fun loadHomeFeed(): Feed<Shelf> = withContext(Dispatchers.IO) {
         val followed = followedShows()
-        val shelves = if (followed.isEmpty()) emptyList()
-        else listOf(showShelf("podcast_followed", "I tuoi podcast", followed))
+        val shelves = ArrayList<Shelf>()
+        if (followed.isNotEmpty()) shelves.add(showShelf("podcast_followed", "I tuoi podcast", followed))
+        // Home must never be empty: when nothing is followed, show the Apple Podcasts top list.
+        val popular = if (followed.size >= 6) emptyList()
+        else runCatching { RssFeed.topShows(countryCode()) }.getOrElse { emptyList() }
+        if (popular.isNotEmpty()) shelves.add(showShelf("podcast_popular", "Podcast popolari", popular))
         Feed(emptyList()) { shelves.toFeedData() }
     }
 
