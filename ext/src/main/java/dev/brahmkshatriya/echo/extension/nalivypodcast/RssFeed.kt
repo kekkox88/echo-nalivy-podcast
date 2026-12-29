@@ -110,8 +110,8 @@ object RssFeed {
             val title = obj["collectionName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
             if (title.isEmpty()) continue
             val author = obj["artistName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            val artwork = obj["artworkUrl600"]?.jsonPrimitive?.contentOrNull
-                ?: obj["artworkUrl100"]?.jsonPrimitive?.contentOrNull ?: ""
+            val artwork = obj["artworkUrl600"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: hdArt(obj["artworkUrl100"]?.jsonPrimitive?.contentOrNull.orEmpty())
             out.add(Show(feed, title, author.ifBlank { "Podcast" }, artwork, ""))
         }
         return out.distinctBy { it.feedUrl }
@@ -144,7 +144,7 @@ object RssFeed {
             order.add(id)
             names[id] = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
             authors[id] = obj["artistName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            arts[id] = obj["artworkUrl100"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            arts[id] = hdArt(obj["artworkUrl100"]?.jsonPrimitive?.contentOrNull.orEmpty())
             if (order.size >= 25) break
         }
         if (order.isEmpty()) return emptyList()
@@ -164,13 +164,19 @@ object RssFeed {
             if (title.isEmpty()) continue
             val author = authors[id]?.takeIf { it.isNotBlank() }
                 ?: obj["artistName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-            val art = arts[id]?.takeIf { it.isNotBlank() }
-                ?: obj["artworkUrl600"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val art = obj["artworkUrl600"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: arts[id]?.takeIf { it.isNotBlank() }.orEmpty()
             byId[id] = Show(feed, title, author.ifBlank { "Podcast" }, art, "")
         }
         val shows = order.mapNotNull { byId[it] }.distinctBy { it.feedUrl }
         synchronized(chartsCache) { chartsCache[key] = Charts(now, shows) }
         return shows.take(limit)
+    }
+
+    /** Apple artwork URLs end with a size like 100x100bb.jpg: ask for 600x600 instead of 100. */
+    private fun hdArt(url: String): String {
+        if (!url.startsWith("http")) return url
+        return url.replace(Regex("""/\d+x\d+"""), "/600x600")
     }
 
     // ── Feed download + parse (cached 2 minutes) ────────────────────────────────
